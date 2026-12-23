@@ -3,8 +3,8 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { makeForge } from "../forges.ts";
 import { APP_URL, FORGE_IDS, forgeActive, forgeOrigin, FORGES } from "../config.ts";
-import { contextNote, LOCAL, LOCAL_LLM, LOCAL_S1, modelCache, modelReady, PROVIDERS, S1_PROVIDERS } from "../providers.ts";
-import { downloadModel, downloads, localStatus } from "../local-models.ts";
+import { clearModelCache, contextNote, LOCAL, LOCAL_LLM, LOCAL_S1, modelReady, PROVIDERS, S1_PROVIDERS } from "../providers.ts";
+import { downloadModel, downloadState, localStatus } from "../local-models.ts";
 import { PB_URL, store } from "../store.ts";
 import { applyGithubToken, ghAsync, repoLabel, repos, repositoryChoices } from "../git.ts";
 import { llmConfig, s1Config } from "../models.ts";
@@ -120,7 +120,7 @@ onboarding.post("/save-models", async (c) => {
     if (LOCAL_S1.some((m) => m.id === provider)) {
       await store.setSetting("s1", { provider });
       const m = LOCAL[provider];
-      if (m && !modelReady(m) && !downloads.get(m.id)?.active) downloadModel(m);
+      if (m && !modelReady(m) && !downloadState(m.id)?.active) downloadModel(m);
     } else if (S1_PROVIDERS[provider] || provider === "custom") {
       await store.setSetting("s1", { provider, model: String(s1.model || ""), apiKey: String(s1.apiKey || ""), baseUrl: String(s1.baseUrl || "") });
     }
@@ -130,12 +130,12 @@ onboarding.post("/save-models", async (c) => {
     if (LOCAL_LLM.some((m) => m.id === provider)) {
       await store.setSetting("llm", { provider: `local_${provider}` });
       const m = LOCAL[provider];
-      if (m && !modelReady(m) && !downloads.get(m.id)?.active) downloadModel(m);
+      if (m && !modelReady(m) && !downloadState(m.id)?.active) downloadModel(m);
     } else if (PROVIDERS[provider]) {
       await store.setSetting("llm", { provider, model: String(llm.model || ""), apiKey: String(llm.apiKey || ""), baseUrl: String(llm.baseUrl || "") });
     }
   }
-  modelCache.clear();
+  clearModelCache();
   await audit(null, "model-provider.update", [isRecord(body.llm) && "llm", isRecord(body.s1) && "s1"].filter(Boolean).join(", "), { page: "onboarding", fields: settingsChanges(body) });
   return c.json({ ok: true });
 });

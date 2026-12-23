@@ -42,10 +42,11 @@ CI does not run it: run it by hand after changing sign-in.
 
 ## Review queue model
 
-`test/specs/ReviewQueue.tla` is a [TLA+](https://lamport.azurewebsites.net/tla/tla.html) model of the review queue in `core/queue.ts` for one pull request. The TLC checker tries every order of pushes, late or lost webhooks, polls, manual reviews, failed reviews and a restart, within the limits in `ReviewQueue.cfg`, and checks that:
+`test/specs/ReviewQueue.tla` is a [TLA+](https://lamport.azurewebsites.net/tla/tla.html) model of the review queue in `core/queue.ts` for one pull request. The TLC checker tries every order of pushes, late or lost webhooks, polls, manual reviews, failed reviews, a restart, closing the pull request and the poll's cleanup of closed pull requests, within the limits in `ReviewQueue.cfg`, and checks that:
 
 - a commit is recorded as reviewed only after a review of it finished;
-- once pushes stop, the newest commit ends up reviewed or out of tries.
+- while the pull request is open, once pushes stop, the newest commit ends up reviewed or out of tries;
+- the cleanup removes the record of a closed pull request only, and sends its final learned-rules feedback once per recorded review.
 
 ```bash
 pnpm test:spec
@@ -53,9 +54,9 @@ pnpm test:spec
 node test/specs/check.ts --trace
 ```
 
-It uses local Java, or Docker when there is none, and downloads the checker once to `~/.cache/codeotter`. The second run, `ReviewQueueBefore248.cfg`, must fail: it models the queue before [#248](https://github.com/dharmeshgurnani/codeotter/issues/248) and proves the model can catch that bug.
+It uses local Java, or Docker when there is none, and downloads the checker once to `~/.cache/codeotter`. The other two runs must fail: `ReviewQueueBefore248.cfg` models the queue before [#248](https://github.com/dharmeshgurnani/codeotter/issues/248) and `ReviewQueueBefore277.cfg` the queue before [#277](https://github.com/dharmeshgurnani/codeotter/issues/277), when a failed review wrote back the records it had read and could restore one the cleanup had removed. They prove the model catches those bugs.
 
-The model checks the design, not the TypeScript. When you change how `enqueuePr()`, `drainPrQueue()` or `handlePr()` decide what to review or record, change the model too.
+The model checks the design, not the TypeScript. When you change how `enqueuePr()`, `drainPrQueue()`, `handlePr()` or the poll decide what to review, record or clean up, change the model too. The queue changes `autoReviewed` and `autoReviewFailed` one pull request at a time with `store.updateSetting()`, which reads and writes under the settings lock.
 
 ## Outbound limits
 

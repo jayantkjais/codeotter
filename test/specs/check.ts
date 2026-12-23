@@ -56,5 +56,6 @@ function expectStatus(config: string, status: number, text: string, label: strin
 }
 
 await ensureJar();
-expectStatus("ReviewQueue.cfg", TLC_OK, "No error has been found", "every commit the queue records was reviewed, and the newest commit is reviewed or out of tries");
+expectStatus("ReviewQueue.cfg", TLC_OK, "No error has been found", "every commit the queue records was reviewed, the newest commit of an open pull request is reviewed or out of tries, and the poll prunes only closed pull requests, once per recorded review");
 expectStatus("ReviewQueueBefore248.cfg", TLC_INVARIANT_VIOLATED, "Invariant HeadNotSkipped is violated", "the queue as it was before #248 is caught");
+expectStatus("ReviewQueueBefore277.cfg", TLC_INVARIANT_VIOLATED, "Invariant FinalPerRecord is violated", "the queue as it was before #277 is caught");

@@ -16,6 +16,7 @@ import { reviewConfig } from "./context.ts";
 import { judge, scoreWithSystemOne } from "./engines.ts";
 import { startOrPollReview, withoutTranscript } from "./review.ts";
 import { redeliverGitHubFailures, syncForwarders } from "./queue.ts";
+import { CHECKS_CONTEXT, closeInterruptedChecks, interruptedChecks } from "./merge-checks.ts";
 import { repoOf } from "./views.ts";
 import { AZURE_ORG_RE } from "./settings-pages.ts";
 import { checkRepoScope } from "./access.ts";
@@ -145,10 +146,12 @@ export async function repositoryDiff(repo: string, pr: string) {
 
 if (IS_SERVER) {
   await initializeCore();
+  const interrupted = await interruptedChecks().catch((e: Error) => { console.warn(`[checks] ${e.message}`); return []; });
   const server = serve({ fetch: app.fetch, port: Number(PORT) }, async () => {
     console.log(`CodeOtter on http://localhost:${PORT} (repo ${REPO || "none"}, model ${(await llmConfig()).model}, store ${PB_URL ? `PocketBase ${PB_URL}` : "scores/"})`);
     syncForwarders().catch((e) => console.warn(`[forwarder] ${e.message}`));
     redeliverGitHubFailures().catch((e) => console.warn(`[webhook github] redelivery: ${e.message}`));
+    closeInterruptedChecks(interrupted).then((n) => { if (n) console.log(`[checks] closed ${n} ${CHECKS_CONTEXT} run(s) left in progress by the last shutdown`); }).catch((e: Error) => console.warn(`[checks] ${e.message}`));
   });
   server.setTimeout(0);
   server.on("error", (e) => {

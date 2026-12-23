@@ -158,12 +158,13 @@ export async function chooseTargets(files: string[], allowed: string[], llm: Llm
   throw new Error("No model to choose test targets");
 }
 
-export interface StepSpec { name: string; image: string; dir: string; volume?: string; script: string; args: string[]; network: boolean; user: string; }
+export interface StepSpec { name: string; instance: string; image: string; dir: string; volume?: string; script: string; args: string[]; network: boolean; user: string; }
 export function dockerRunArgs(s: StepSpec): string[] {
   if (/[,=]/.test(s.dir)) throw new Error("The sandbox directory path holds a comma or equals sign");
   return [
     "run", "--rm", "--name", s.name,
     "--label", "codeotter.sandbox=1",
+    "--label", `codeotter.instance=${s.instance}`,
     "--network", s.network ? "bridge" : "none",
     "--read-only",
     "--cap-drop", "ALL",
@@ -218,6 +219,45 @@ export function stopSandboxes(): void {
   trees.clear();
 }
 process.on("exit", stopSandboxes);
+const INSTANCE_RE = /^[0-9a-f]{16}$/;
+const TREE_PREFIX = "codeotter-sandbox-";
+const STALE_TREE_MS = (Math.max(...SANDBOX_TIMEOUTS) + 600) * 1000;
+const savedInstance = async (): Promise<string> => {
+  const saved = await store.getSetting("sandboxInstance");
+  return typeof saved === "string" && INSTANCE_RE.test(saved) ? saved : "";
+};
+let instance: Promise<string> | null = null;
+const sandboxInstance = (): Promise<string> => instance ||= (async () => {
+  const saved = await savedInstance();
+  if (saved) return saved;
+  const id = randomBytes(8).toString("hex");
+  await store.setSetting("sandboxInstance", id);
+  return id;
+})().catch((e: unknown) => { instance = null; throw e; });
+/** Removes the containers and trees this instance's runs left behind when it died, and any sandbox tree older than the longest run. */
+export async function reapSandboxes(now = Date.now()): Promise<{ containers: number; trees: number }> {
+  const id = await savedInstance();
+  let removedTrees = 0;
+  let names: string[] = [];
+  try { names = readdirSync(SANDBOX_ROOT).filter((d) => d.startsWith(TREE_PREFIX)); } catch {}
+  for (const d of names) {
+    const path = join(SANDBOX_ROOT, d);
+    try {
+      const st = lstatSync(path);
+      if (!st.isDirectory() || trees.has(path)) continue;
+      if (!(id && d.startsWith(`${TREE_PREFIX}${id}-`)) && now - st.mtimeMs < STALE_TREE_MS) continue;
+      rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      removedTrees++;
+    } catch {}
+  }
+  if (!id || containerSetup()) return { containers: 0, trees: removedTrees };
+  const ask = (args: string[]) => exec(DOCKER, args, { env: dockerEnv(), timeoutMs: 20000, cap: 64000 }).catch(() => null);
+  const ps = await ask(["ps", "-a", "--no-trunc", "--filter", "label=codeotter.sandbox=1", "--filter", `label=codeotter.instance=${id}`, "--format", "{{.ID}} {{.Names}}"]);
+  const ids = ps?.code === 0 ? ps.out.split("\n").map((l) => l.trim().split(/\s+/)).filter(([cid, name]) => /^[0-9a-f]{12,64}$/.test(cid || "") && !live.has(name || "")).map(([cid]) => cid) : [];
+  if (!ids.length) return { containers: 0, trees: removedTrees };
+  const rm = await ask(["rm", "-f", ...ids]);
+  return { containers: rm?.code === 0 ? ids.length : 0, trees: removedTrees };
+}
 
 export interface FetchSource { url: string; header: string; ref: string; }
 export const SAFE_REF = /^refs\/(?:heads|pull|pull-requests|merge-requests)\/[^\s~^:?*[\\\x00-\x1f\x7f+-][^\s~^:?*[\\\x00-\x1f\x7f]{0,250}$/u;
@@ -343,7 +383,8 @@ export async function runSandbox({ settings: s, sha, source, files, llm = null, 
       if (!pick.targets.length) return done("skipped", "The model picked no test target for this change");
     }
     if (signal?.aborted) return done("error", "Cancelled");
-    base = mkdtempSync(join(SANDBOX_ROOT, "codeotter-sandbox-"));
+    const instanceId = await sandboxInstance();
+    base = mkdtempSync(join(SANDBOX_ROOT, `${TREE_PREFIX}${instanceId}-`));
     trees.add(base);
     const home = join(base, "home");
     const dir = join(base, "work");
@@ -368,7 +409,7 @@ export async function runSandbox({ settings: s, sha, source, files, llm = null, 
       const t0 = Date.now();
       let r: ExecResult;
       try {
-        r = await exec(DOCKER, dockerRunArgs({ name, image: s.image, ...tree, script: st.script, args: st.args, network: st.network, user }), { env: dockerEnv(), timeoutMs: left(), signal, onKill: () => { removals.push(removeContainer(name)); } });
+        r = await exec(DOCKER, dockerRunArgs({ name, instance: instanceId, image: s.image, ...tree, script: st.script, args: st.args, network: st.network, user }), { env: dockerEnv(), timeoutMs: left(), signal, onKill: () => { removals.push(removeContainer(name)); } });
       } finally {
         live.delete(name);
       }

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
 import type { ChildProcess, SpawnOptions } from "node:child_process";
@@ -55,11 +55,12 @@ test("sandbox run", async (ctx) => {
     assert.equal((await S.sandboxConfig("acme/app")).enabled, false);
     ctx.diagnostic("setting off: never runs");
 
-    const argv = S.dockerRunArgs({ name: "codeotter-sbx-x", image: "node:22", dir: "/tmp/w", script: "npx vitest run", args: ["a; rm -rf /", "$(id)"], network: false, user: "1000:1000" });
+    const argv = S.dockerRunArgs({ name: "codeotter-sbx-x", instance: "0123456789abcdef", image: "node:22", dir: "/tmp/w", script: "npx vitest run", args: ["a; rm -rf /", "$(id)"], network: false, user: "1000:1000" });
     const flag = (f: string) => argv[argv.indexOf(f) + 1];
     assert.equal(argv[0], "run");
     assert(argv.includes("--rm") && argv.includes("--read-only"));
     assert.equal(flag("--network"), "none");
+    assert.deepEqual(argv.filter((_, i) => argv[i - 1] === "--label"), ["codeotter.sandbox=1", "codeotter.instance=0123456789abcdef"]);
     assert.equal(flag("--cap-drop"), "ALL");
     assert.equal(flag("--security-opt"), "no-new-privileges");
     assert.equal(flag("--user"), "1000:1000");
@@ -72,11 +73,11 @@ test("sandbox run", async (ctx) => {
     assert(!argv.includes("--privileged") && !argv.includes("-v") && !argv.includes("--env-file"));
     assert.deepEqual(argv.filter((_, i) => argv[i - 1] === "--env"), ["HOME=/tmp", "CI=true"]);
     assert.deepEqual(argv.slice(argv.indexOf("node:22") + 1), ["-c", 'npx vitest run "$@"', "sh", "a; rm -rf /", "$(id)"]);
-    assert.equal(S.dockerRunArgs({ name: "n", image: "i", dir: "/d", script: "npm ci", args: [], network: true, user: "65534:65534" })[S.dockerRunArgs({ name: "n", image: "i", dir: "/d", script: "npm ci", args: [], network: true, user: "65534:65534" }).indexOf("--network") + 1], "bridge");
-    assert.throws(() => S.dockerRunArgs({ name: "n", image: "i", dir: "/d,readonly=false", script: "x", args: [], network: false, user: "1:1" }));
+    assert.equal(S.dockerRunArgs({ name: "n", instance: "0123456789abcdef", image: "i", dir: "/d", script: "npm ci", args: [], network: true, user: "65534:65534" })[S.dockerRunArgs({ name: "n", instance: "0123456789abcdef", image: "i", dir: "/d", script: "npm ci", args: [], network: true, user: "65534:65534" }).indexOf("--network") + 1], "bridge");
+    assert.throws(() => S.dockerRunArgs({ name: "n", instance: "0123456789abcdef", image: "i", dir: "/d,readonly=false", script: "x", args: [], network: false, user: "1:1" }));
     ctx.diagnostic("docker argv: network none, limits, non-root, targets as positional args");
 
-    const step = { name: "n", image: "i", script: "x", args: [], network: false, user: "65534:65534" };
+    const step = { name: "n", instance: "0123456789abcdef", image: "i", script: "x", args: [], network: false, user: "65534:65534" };
     const inVolume = S.dockerRunArgs({ ...step, dir: "codeotter-sandbox-x/work", volume: "codeotter_sandbox" });
     const onHost = S.dockerRunArgs({ ...step, dir: "/d" });
     const at = onHost.indexOf("--mount") + 1;
@@ -143,6 +144,10 @@ test("sandbox run", async (ctx) => {
     const mount = runs[1].args[runs[1].args.indexOf("--mount") + 1];
     const workDir = /source=([^,]+),/.exec(mount)![1];
     assert(!existsSync(dirname(workDir)), "temp tree removed");
+    const instance = await store.getSetting("sandboxInstance");
+    assert.match(String(instance), /^[0-9a-f]{16}$/);
+    assert(runs.every((c) => c.args.includes(`codeotter.instance=${instance}`)), "containers carry the instance label");
+    assert(basename(dirname(workDir)).startsWith(`codeotter-sandbox-${instance}-`), "the tree is named for the instance");
     assert.deepEqual(r.steps.map((s) => [s.step, s.network]), [["setup", true], ["test", false]]);
     ctx.diagnostic("run: setup with network, test without, failures parsed, temp tree removed");
 

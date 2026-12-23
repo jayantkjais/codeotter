@@ -100,7 +100,7 @@ The container runs as a non-root user with 2 CPUs, 2 GB of memory, 256 processes
 - The commands come only from Repository settings, never from the model, the pull request or `.codeotter.json`.
 - The language model, or the decision model with a yes/no question per target when there is no language model, picks which of the listed test targets to run. A pick outside the list is dropped.
 - Pass or fail, the exit code, the failed tests (parsed from TAP, Jest/Vitest, pytest, go and cargo output) and the end of the output go to both engines as untrusted evidence, and to a **Sandbox run** section on the review page. A run that cannot start shows its error.
-- A time-out or cancel removes the container and the temporary tree.
+- A time-out or cancel removes the container and the temporary tree. If CodeOtter stops mid-run, its next start removes the containers and trees that run left (containers carry `codeotter.sandbox=1` and this installation's `codeotter.instance` label), and any `codeotter-sandbox-*` tree older than 40 minutes.
 
 ### Head fetch per provider
 
@@ -178,7 +178,7 @@ CodeOtter and its test containers share a volume, so they must be on the same da
 
 #### Socket proxy
 
-CodeOtter also accepts `DOCKER_HOST`, such as `tcp://docker-proxy:2375` for a proxy in front of the same daemon. Set `CODEOTTER_SANDBOX_DIR` and `CODEOTTER_SANDBOX_VOLUME` and mount the volume as `sandbox.yml` does, without the socket. Sandbox runs use `version`, `info`, the `containers` endpoints (create, attach, start, wait, delete) and image pulls.
+CodeOtter also accepts `DOCKER_HOST`, such as `tcp://docker-proxy:2375` for a proxy in front of the same daemon. Set `CODEOTTER_SANDBOX_DIR` and `CODEOTTER_SANDBOX_VOLUME` and mount the volume as `sandbox.yml` does, without the socket. Sandbox runs use `version`, `info`, the `containers` endpoints (create, attach, start, wait, delete, and list at startup) and image pulls.
 
 A proxy that only filters endpoints takes away the rest of the API, but whoever may create containers can still create a privileged one. It narrows the socket; it does not make it safe.
 

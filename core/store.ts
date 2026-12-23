@@ -53,6 +53,7 @@ export interface SettingsMap {
   issueTrackers: TrackerSettings;
   sso: SsoSetting;
   mcpTokens: McpToken[];
+  sandboxInstance: string;
   [webhook: `${string}Webhook`]: { secret?: string };
   [origin: `${string}Origin`]: string;
   [learned: `learned:${string}`]: LearnedState;

@@ -16,6 +16,7 @@ import { reviewConfig } from "./context.ts";
 import { judge, scoreWithSystemOne } from "./engines.ts";
 import { startOrPollReview, withoutTranscript } from "./review.ts";
 import { redeliverGitHubFailures, syncForwarders } from "./queue.ts";
+import { reapSandboxes } from "./sandbox.ts";
 import { repoOf } from "./views.ts";
 import { AZURE_ORG_RE } from "./settings-pages.ts";
 import { checkRepoScope } from "./access.ts";
@@ -147,6 +148,7 @@ if (IS_SERVER) {
   await initializeCore();
   const server = serve({ fetch: app.fetch, port: Number(PORT) }, async () => {
     console.log(`CodeOtter on http://localhost:${PORT} (repo ${REPO || "none"}, model ${(await llmConfig()).model}, store ${PB_URL ? `PocketBase ${PB_URL}` : "scores/"})`);
+    reapSandboxes().then((r) => { if (r.containers || r.trees) console.log(`[sandbox] removed ${r.containers} leftover container(s) and ${r.trees} tree(s)`); }).catch((e) => console.warn(`[sandbox] cleanup: ${e.message}`));
     syncForwarders().catch((e) => console.warn(`[forwarder] ${e.message}`));
     redeliverGitHubFailures().catch((e) => console.warn(`[webhook github] redelivery: ${e.message}`));
   });

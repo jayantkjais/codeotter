@@ -2,9 +2,10 @@
 import { execFileSync, spawn } from "node:child_process";
 import type { ChildProcess, SpawnOptions } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, lstatSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, lstatSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { DATA_DIR } from "./providers.ts";
 import { store } from "./store.ts";
 import { askModel, askSystemOne } from "./models.ts";
 import type { LlmConfig, S1Config, S1Questions } from "./models.ts";
@@ -222,21 +223,22 @@ process.on("exit", stopSandboxes);
 const INSTANCE_RE = /^[0-9a-f]{16}$/;
 const TREE_PREFIX = "codeotter-sandbox-";
 const STALE_TREE_MS = (Math.max(...SANDBOX_TIMEOUTS) + 600) * 1000;
-const savedInstance = async (): Promise<string> => {
-  const saved = await store.getSetting("sandboxInstance");
-  return typeof saved === "string" && INSTANCE_RE.test(saved) ? saved : "";
+const INSTANCE_FILE = join(DATA_DIR, "sandbox-instance");
+const savedInstance = (): string => {
+  try { const id = readFileSync(INSTANCE_FILE, "utf8").trim(); return INSTANCE_RE.test(id) ? id : ""; } catch { return ""; }
 };
-let instance: Promise<string> | null = null;
-const sandboxInstance = (): Promise<string> => instance ||= (async () => {
-  const saved = await savedInstance();
-  if (saved) return saved;
+let instance = "";
+function sandboxInstance(): string {
+  if (!instance) instance = savedInstance();
+  if (instance) return instance;
   const id = randomBytes(8).toString("hex");
-  await store.setSetting("sandboxInstance", id);
-  return id;
-})().catch((e: unknown) => { instance = null; throw e; });
+  mkdirSync(DATA_DIR, { recursive: true });
+  writeFileSync(INSTANCE_FILE, id);
+  return (instance = id);
+}
 /** Removes the containers and trees this instance's runs left behind when it died, and any sandbox tree older than the longest run. */
 export async function reapSandboxes(now = Date.now()): Promise<{ containers: number; trees: number }> {
-  const id = await savedInstance();
+  const id = savedInstance();
   let removedTrees = 0;
   let names: string[] = [];
   try { names = readdirSync(SANDBOX_ROOT).filter((d) => d.startsWith(TREE_PREFIX)); } catch {}
@@ -383,7 +385,7 @@ export async function runSandbox({ settings: s, sha, source, files, llm = null, 
       if (!pick.targets.length) return done("skipped", "The model picked no test target for this change");
     }
     if (signal?.aborted) return done("error", "Cancelled");
-    const instanceId = await sandboxInstance();
+    const instanceId = sandboxInstance();
     base = mkdtempSync(join(SANDBOX_ROOT, `${TREE_PREFIX}${instanceId}-`));
     trees.add(base);
     const home = join(base, "home");

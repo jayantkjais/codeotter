@@ -210,7 +210,6 @@ test("sandbox runs on a live Docker daemon, every provider", { skip: skip || fal
     delete process.env.BITBUCKET_USER;
     const S: Sandbox = await import("../../core/sandbox.ts");
     S0 = S;
-    await (await import("../../core/store.ts")).store.init();
     const { prFetchSource, forgeOf } = await import("../../core/git.ts");
     const calls: Call[] = [];
     S.setSandboxSpawn((cmd: string, args: string[], opts: SpawnOptions): ChildProcess => {

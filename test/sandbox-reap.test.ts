@@ -1,7 +1,7 @@
 // Startup removes sandbox containers and trees a crashed run left behind.
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -12,10 +12,9 @@ test("leftover sandbox containers and trees are reaped", async (ctx) => {
   const home = mkdtempSync(join(tmpdir(), "codeotter-reap-"));
   const root = join(home, "sandbox");
   mkdirSync(root);
-  Object.assign(process.env, { CODEOTTER_HOME: home, CODEOTTER_SANDBOX_DIR: root, PB_URL: "", CODEOTTER_UPDATE_CHECK: "0" });
+  Object.assign(process.env, { CODEOTTER_HOME: home, CODEOTTER_SANDBOX_DIR: root, PR_SCORER_DATA: join(home, "data"), PB_URL: "", CODEOTTER_UPDATE_CHECK: "0" });
   for (const k of ["CODEOTTER_CONTAINER", "CODEOTTER_SANDBOX_VOLUME"]) delete process.env[k];
   const S = await import("../core/sandbox.ts");
-  const { store } = await import("../core/store.ts");
   ctx.after(() => { S.setSandboxSpawn(null); rmSync(home, { recursive: true, force: true }); });
 
   const calls: string[][] = [];
@@ -47,7 +46,8 @@ test("leftover sandbox containers and trees are reaped", async (ctx) => {
   ctx.diagnostic("before any run: only trees older than the longest run go, docker untouched");
 
   const self = "0123456789abcdef", other = "fedcba9876543210";
-  await store.setSetting("sandboxInstance", self);
+  mkdirSync(join(home, "data"));
+  writeFileSync(join(home, "data", "sandbox-instance"), `${self}\n`);
   const ownFresh = tree(`codeotter-sandbox-${self}-Aa11Bb`);
   const otherFresh = tree(`codeotter-sandbox-${other}-Cc22Dd`);
   const otherStale = tree(`codeotter-sandbox-${other}-Ee33Ff`, 1);

@@ -1,7 +1,7 @@
 // Sandbox runs.
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -144,7 +144,7 @@ test("sandbox run", async (ctx) => {
     const mount = runs[1].args[runs[1].args.indexOf("--mount") + 1];
     const workDir = /source=([^,]+),/.exec(mount)![1];
     assert(!existsSync(dirname(workDir)), "temp tree removed");
-    const instance = await store.getSetting("sandboxInstance");
+    const instance = readFileSync(join(home, "data", "sandbox-instance"), "utf8");
     assert.match(String(instance), /^[0-9a-f]{16}$/);
     assert(runs.every((c) => c.args.includes(`codeotter.instance=${instance}`)), "containers carry the instance label");
     assert(basename(dirname(workDir)).startsWith(`codeotter-sandbox-${instance}-`), "the tree is named for the instance");
